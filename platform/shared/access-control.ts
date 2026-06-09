@@ -1224,6 +1224,9 @@ export const requiredEndpointPermissionsMap: Partial<
   // matches the `download_file` tool (sandbox:execute) that hands out this
   // URL, so a role allowed to produce an artifact can also fetch it.
   [RouteId.GetSkillSandboxArtifact]: { sandbox: ["execute"] },
+  // reads a path from the conversation's materialized sandbox (same mechanism as the
+  // `download_file` tool); shares its permission as there is no separate sandbox read action.
+  [RouteId.GetSkillSandboxConversationFile]: { sandbox: ["execute"] },
 
   // Audit Log Routes
   [RouteId.GetAuditLogs]: {

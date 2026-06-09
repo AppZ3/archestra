@@ -69,6 +69,19 @@ export function isInlineSafeImageMime(mime: string): boolean {
   return INLINE_SAFE_MIMES.has(mime);
 }
 
+/**
+ * Strip a sandbox path to its basename and drop characters that would break a
+ * `Content-Disposition` header. Shared by the artifact and conversation-file routes so the
+ * (security-adjacent) sanitization can't drift between them. Paths under SKILL_SANDBOX_HOME /
+ * ROOT are sandbox-internal, so the user-visible filename is whatever was generated inside.
+ */
+export function safeSandboxFilename(path: string): string {
+  const basename = path.split("/").pop() ?? "file";
+  // allowlist: alphanumerics, dot, dash, underscore, space. anything else (quotes, backslashes,
+  // control chars, unicode) collapses to `_` so the Content-Disposition header stays parseable.
+  return basename.replace(/[^A-Za-z0-9._\- ]/g, "_") || "file";
+}
+
 function hasMagic(buffer: Buffer, offset: number, magic: number[]): boolean {
   for (let i = 0; i < magic.length; i++) {
     if (buffer[offset + i] !== magic[i]) return false;

@@ -2,7 +2,10 @@ import { RouteId } from "@archestra/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { SkillSandboxFileModel, SkillSandboxModel } from "@/models";
-import { isInlineSafeImageMime } from "@/skills-sandbox/mime-sniff";
+import {
+  isInlineSafeImageMime,
+  safeSandboxFilename,
+} from "@/skills-sandbox/mime-sniff";
 import { ApiError } from "@/types";
 
 /**
@@ -56,7 +59,7 @@ const skillSandboxArtifactRoutes: FastifyPluginAsyncZod = async (fastify) => {
       }
 
       const inlineSafe = isInlineSafeImageMime(artifact.mimeType);
-      const filename = safeFilenameFromPath(artifact.path);
+      const filename = safeSandboxFilename(artifact.path);
       const disposition = inlineSafe
         ? `inline; filename="${filename}"`
         : `attachment; filename="${filename}"`;
@@ -83,20 +86,3 @@ const skillSandboxArtifactRoutes: FastifyPluginAsyncZod = async (fastify) => {
 };
 
 export default skillSandboxArtifactRoutes;
-
-// === internal helpers ===
-
-/**
- * Strip everything to the basename and drop characters that would break the
- * Content-Disposition header. Paths under SKILL_SANDBOX_HOME / ROOT are
- * sandbox-internal, so the user-visible filename is what was generated
- * inside.
- */
-function safeFilenameFromPath(path: string): string {
-  const basename = path.split("/").pop() ?? "artifact";
-  // allowlist: alphanumerics, dot, dash, underscore, space. anything else
-  // (quotes, backslashes, control chars, unicode) collapses to `_` so the
-  // Content-Disposition header stays parseable.
-  const cleaned = basename.replace(/[^A-Za-z0-9._\- ]/g, "_");
-  return cleaned || "artifact";
-}
