@@ -162,14 +162,17 @@ _SANDBOX_TOOL_SHORT_NAMES = ("run_command", "upload_file", "download_file")
 
 def _ensure_sandbox_tools(client: EvalClient, agent_id: str) -> None:
     """assign the archestra sandbox tools to the eval agent (idempotent via bulk-assign)."""
+    # match the exact archestra-prefixed names, not just the suffix, so a same-named tool from
+    # another MCP server (e.g. github__run_command) can't be mistaken for the sandbox tool.
+    wanted: dict[str, str] = {f"archestra__{short}": short for short in _SANDBOX_TOOL_SHORT_NAMES}
     resolved: dict[str, str] = {}
     for tool in client.list_tools():
         name = tool.get("name")
         tool_id = tool.get("id")
         if not isinstance(name, str) or not isinstance(tool_id, str):
             continue
-        short = name.split("__", 1)[-1]  # archestra tools are exposed as `archestra__<short>`
-        if short in _SANDBOX_TOOL_SHORT_NAMES:
+        short = wanted.get(name)
+        if short is not None:
             resolved[short] = tool_id
 
     missing = [short for short in _SANDBOX_TOOL_SHORT_NAMES if short not in resolved]
@@ -180,7 +183,10 @@ def _ensure_sandbox_tools(client: EvalClient, agent_id: str) -> None:
     assignments: list[dict[str, JsonValue]] = [
         {"agentId": agent_id, "toolId": tool_id} for tool_id in resolved.values()
     ]
-    client.bulk_assign_tools(assignments)
+    result = client.bulk_assign_tools(assignments)
+    failed = result.get("failed")
+    if isinstance(failed, list) and failed:
+        raise SystemExit(f"failed to assign sandbox tools to the eval agent: {failed}")
 
 
 def _ensure_skills(client: EvalClient, skills: tuple[AdaptedSkill, ...]) -> None:

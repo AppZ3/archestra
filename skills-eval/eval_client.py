@@ -118,10 +118,10 @@ class EvalClient(ArchestraClient):
     def read_sandbox_file(self, conversation_id: str, path: str) -> bytes:
         """read a file the agent produced, from the conversation's materialized sandbox.
 
-        backed by GET /api/skill-sandbox/conversations/:id/file: it runs no command and does not
-        change the sandbox's replay log (it cannot alter the agent's work), though like
-        download_file it records the read bytes as an artifact. raises ArchestraApiError on any
-        non-2xx (e.g. 404 when the path was never written)."""
+        backed by GET /api/skill-sandbox/conversations/:id/file: it runs no command, so it cannot
+        alter the agent's work (like download_file, materializing may stage pending attachments and
+        records the read bytes as an artifact). raises ArchestraApiError on any non-2xx (e.g. 404
+        when the path was never written)."""
         url = self._url(f"/api/skill-sandbox/conversations/{conversation_id}/file", {"path": path})
         headers = {"Accept-Encoding": "identity"}
         if self._auth:

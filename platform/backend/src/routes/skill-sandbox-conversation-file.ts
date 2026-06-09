@@ -20,10 +20,11 @@ import { ApiError, asSandboxId } from "@/types";
  * Where `GET /api/skill-sandbox/artifacts/:id` serves a *pre-exported* artifact (the model
  * called `download_file` first), this route lets a trusted API-key client read an arbitrary
  * sandbox path on demand by conversation — the missing primitive an external eval/harness needs
- * to verify what an agent produced, without going through the model. It runs no command and does
- * not change the sandbox's replay log (so it cannot alter what the agent did); like
- * `download_file` it materializes the existing replay log, reads the path, and records the bytes
- * as a `skill_sandbox_files` artifact row — which is why it shares the `download_file` permission.
+ * to verify what an agent produced, without going through the model. It runs no command, so it
+ * cannot alter the agent's work; like `download_file`, materializing the sandbox may stage any
+ * pending chat attachments (appending upload replay events) and records the read bytes as a
+ * `skill_sandbox_files` artifact row — that shared mechanism is why it shares `download_file`'s
+ * permission.
  *
  * Security:
  *   - `SkillSandboxModel.findDefault` binds organization + user + conversation, so a caller only

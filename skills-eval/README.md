@@ -31,9 +31,9 @@ seed agent + skills (enable_skill_defaults)
 
 The verifier and oracle run **in the harness**, never in the sandbox, so the agent cannot read or
 game them. The only backend addition is `GET /api/skill-sandbox/conversations/:conversationId/file?path=…`:
-it runs no command and does not change the sandbox's replay log (it cannot alter the agent's work),
-materializing the conversation's sandbox to read a file the agent wrote. Like `download_file`, it
-records the read bytes as an artifact row.
+it runs no command (so it cannot alter the agent's work), materializing the conversation's sandbox to
+read a file the agent wrote. Like `download_file`, materializing may stage pending chat attachments and
+it records the read bytes as an artifact row.
 
 ## Prerequisites (live run)
 

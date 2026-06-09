@@ -75,11 +75,11 @@ export function isInlineSafeImageMime(mime: string): boolean {
  * (security-adjacent) sanitization can't drift between them. Paths under SKILL_SANDBOX_HOME /
  * ROOT are sandbox-internal, so the user-visible filename is whatever was generated inside.
  */
-export function safeSandboxFilename(path: string): string {
-  const basename = path.split("/").pop() ?? "file";
+export function safeSandboxFilename(path: string, fallback = "file"): string {
+  const basename = path.split("/").pop() || fallback;
   // allowlist: alphanumerics, dot, dash, underscore, space. anything else (quotes, backslashes,
   // control chars, unicode) collapses to `_` so the Content-Disposition header stays parseable.
-  return basename.replace(/[^A-Za-z0-9._\- ]/g, "_") || "file";
+  return basename.replace(/[^A-Za-z0-9._\- ]/g, "_") || fallback;
 }
 
 function hasMagic(buffer: Buffer, offset: number, magic: number[]): boolean {

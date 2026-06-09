@@ -127,9 +127,14 @@ def _stage(spec: VerifierSpec, upstream_dir: Path, workdir: Path,
 def _run_pytest(test_path: Path, *, env: dict[str, str], python: str,
                 timeout_s: float) -> VerifyOutcome:
     """run pytest on a single file; exit 0 is a pass, any nonzero is a fail."""
-    # drop host vars that would let the surrounding environment change verifier behavior
-    # (import path, injected pytest options), keeping the verdict reproducible across machines.
-    full_env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTEST_ADDOPTS")}
+    # drop host vars that would let the surrounding environment change verifier behavior:
+    # import path, injected pytest options, and pytest/coverage state from an outer test run
+    # (the offline suite invokes this under pytest). keeps the verdict reproducible.
+    full_env = {
+        k: v
+        for k, v in os.environ.items()
+        if k != "PYTHONPATH" and not k.startswith(("PYTEST", "COVERAGE"))
+    }
     full_env.update(env)
     try:
         proc = subprocess.run(
