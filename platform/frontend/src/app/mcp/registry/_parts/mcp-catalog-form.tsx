@@ -102,6 +102,10 @@ import {
   transformCatalogItemToFormValues,
   transformFormToApiData,
 } from "./mcp-catalog-form.utils";
+import {
+  type ParsedMcpEnvVar,
+  parseMcpServerConfig,
+} from "./mcp-config-json-parser";
 
 const ExternalSecretSelector = lazy(
   () =>
@@ -694,7 +698,7 @@ export function McpCatalogForm({
   const showByosOption = useFeature("byosEnabled");
 
   // Use field array for environment variables
-  const { fields, append, remove } = useFieldArray({
+  const { fields, append, remove, replace } = useFieldArray({
     control: form.control,
     name: "localConfig.environment",
   });
@@ -732,6 +736,8 @@ export function McpCatalogForm({
   const [headerDialog, setHeaderDialog] = useState<
     { mode: "add" } | { mode: "edit"; index: number } | null
   >(null);
+
+  const [configurationView, setConfigurationView] = useState<"form" | "json">("form");
 
   // Fetch available k8s docker-registry secrets for the "existing" dropdown
   const { data: k8sSecrets = [] } = useK8sImagePullSecrets();
@@ -831,6 +837,38 @@ export function McpCatalogForm({
   // returns (which we do early to show the bar), so it can't drive the
   // bar's spinner — track the bar→save phase ourselves.
   const [isConfirming, setIsConfirming] = useState(false);
+
+  function handleArgumentsPaste(event: React.ClipboardEvent<HTMLTextAreaElement>) {
+    const pasted = event.clipboardData.getData("text");
+    const parsed = parseMcpServerConfig(pasted);
+    if (!parsed) return;
+    event.preventDefault();
+
+    if (parsed.command !== undefined) {
+      form.setValue("localConfig.command", parsed.command, { shouldDirty: true });
+    }
+    if (parsed.arguments !== undefined) {
+      form.setValue("localConfig.arguments", parsed.arguments.join("\n"), { shouldDirty: true });
+    }
+    if (parsed.transportType !== undefined) {
+      form.setValue("localConfig.transportType", parsed.transportType, { shouldDirty: true });
+    }
+    if (parsed.serverType === "remote" && parsed.serverUrl) {
+      form.setValue("serverType", "remote", { shouldDirty: true });
+      form.setValue("serverUrl", parsed.serverUrl, { shouldDirty: true });
+    }
+    if (parsed.environment && parsed.environment.length > 0) {
+      replace(
+        parsed.environment.map((e: ParsedMcpEnvVar) => ({
+          key: e.key,
+          type: e.isPlaceholder ? ("secret" as const) : ("plain_text" as const),
+          value: e.isPlaceholder ? "" : e.value,
+          promptOnInstallation: e.isPlaceholder,
+          required: e.isPlaceholder,
+        })),
+      );
+    }
+  }
 
   const performSubmit = async (values: McpCatalogFormValues) => {
     // Save any unsaved label before submitting
@@ -1254,6 +1292,29 @@ export function McpCatalogForm({
 
             {currentServerType !== "remote" && <Separator />}
 
+            {currentServerType === "local" && (
+              <div className="flex justify-end">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    setConfigurationView(configurationView === "form" ? "json" : "form")
+                  }
+                >
+                  {configurationView === "form" ? "View as JSON" : "View as Form"}
+                </Button>
+              </div>
+            )}
+
+            {currentServerType === "local" && configurationView === "json" && (
+              <LocalConfigJsonView
+                form={form}
+                replace={replace}
+                onApplied={() => setConfigurationView("form")}
+              />
+            )}
+
             <div className="space-y-4">
               {currentServerType === "remote" ? null : (
                 <div className="space-y-1">
@@ -1288,7 +1349,7 @@ export function McpCatalogForm({
                 />
               )}
 
-              {currentServerType === "local" && (
+              {currentServerType === "local" && configurationView === "form" && (
                 <>
                   <FormField
                     control={form.control}
@@ -1330,9 +1391,13 @@ export function McpCatalogForm({
                           <Textarea
                             placeholder={`/path/to/server.js\n--verbose`}
                             className="font-mono min-h-20"
+                            onPaste={handleArgumentsPaste}
                             {...field}
                           />
                         </FormControl>
+                        <FormDescription>
+                          One argument per line. Paste a JSON config snippet to auto-fill all fields.
+                        </FormDescription>
                         <FormMessage />
                       </FormItem>
                     )}
@@ -1434,7 +1499,7 @@ export function McpCatalogForm({
               )}
             </div>
 
-            {currentServerType === "local" && (
+            {currentServerType === "local" && configurationView === "form" && (
               <div className="space-y-4">
                 <EnvironmentVariablesFormField
                   fields={fields}
@@ -1461,7 +1526,7 @@ export function McpCatalogForm({
               </div>
             )}
 
-            {currentServerType === "local" && (
+            {currentServerType === "local" && configurationView === "form" && (
               <div className="space-y-4">
                 <h3 className="font-semibold text-base">Docker</h3>
 
@@ -2927,4 +2992,83 @@ function formatRegistryServers(registryServers: string[]): string {
   }
 
   return `${firstRegistry} +${remainingRegistries.length} more`;
+}
+
+function localConfigToJson(form: UseFormReturn<McpCatalogFormValues>): string {
+  const localConfig = form.getValues("localConfig");
+  const args = localConfig?.arguments
+    ? localConfig.arguments.split("\n").map((a) => a.trim()).filter(Boolean)
+    : [];
+  const env: Record<string, string> = {};
+  for (const e of localConfig?.environment ?? []) {
+    if (e.key) env[e.key] = e.value ?? "";
+  }
+  const obj: Record<string, unknown> = {};
+  if (localConfig?.command) obj.command = localConfig.command;
+  if (args.length > 0) obj.args = args;
+  if (Object.keys(env).length > 0) obj.env = env;
+  if (localConfig?.transportType) obj.type = localConfig.transportType;
+  return JSON.stringify(obj, null, 2);
+}
+
+function LocalConfigJsonView({
+  form,
+  replace,
+  onApplied,
+}: {
+  form: UseFormReturn<McpCatalogFormValues>;
+  replace: (items: unknown[]) => void;
+  onApplied: () => void;
+}) {
+  const [json, setJson] = useState(() => localConfigToJson(form));
+  const [error, setError] = useState<string | null>(null);
+
+  function handleApply() {
+    const parsed = parseMcpServerConfig(json);
+    if (!parsed) {
+      setError("Invalid or unrecognized JSON. Expected {command, args, env} or a supported catalog format.");
+      return;
+    }
+    setError(null);
+    if (parsed.command !== undefined) {
+      form.setValue("localConfig.command", parsed.command, { shouldDirty: true });
+    }
+    if (parsed.arguments !== undefined) {
+      form.setValue("localConfig.arguments", parsed.arguments.join("\n"), { shouldDirty: true });
+    }
+    if (parsed.transportType !== undefined) {
+      form.setValue("localConfig.transportType", parsed.transportType, { shouldDirty: true });
+    }
+    if (parsed.environment !== undefined) {
+      replace(
+        parsed.environment.map((e: ParsedMcpEnvVar) => ({
+          key: e.key,
+          type: e.isPlaceholder ? ("secret" as const) : ("plain_text" as const),
+          value: e.isPlaceholder ? "" : e.value,
+          promptOnInstallation: e.isPlaceholder,
+          required: e.isPlaceholder,
+        })),
+      );
+    }
+    onApplied();
+  }
+
+  return (
+    <div className="space-y-2">
+      <Textarea
+        className="font-mono min-h-64"
+        value={json}
+        onChange={(e) => {
+          setJson(e.target.value);
+          setError(null);
+        }}
+      />
+      {error && <p className="text-sm text-destructive">{error}</p>}
+      <div className="flex justify-end">
+        <Button type="button" size="sm" onClick={handleApply}>
+          Apply to Form
+        </Button>
+      </div>
+    </div>
+  );
 }
